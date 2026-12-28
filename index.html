@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calendario de Rol — Supabase Realtime</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0c0f15;
+      --panel: #141923;
+      --panel-2: #1b2230;
+      --border: #2a3548;
+      --text: #eaf0fa;
+      --muted: #98a6bd;
+      --trek: #2b7de9;
+      --witcher: #c94a38;
+      --spelljammer: #7b5cff;
+      --warhammer: #b48327;
+      --all-games: #2ea063;
+      --ok: #2ea063;
+      --maybe: #d69e2e;
+      --no-red: #b83b3b;
+      --no-gray: #343b46;
+      --accent: #7c9cff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .onboarding {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 11, 16, 0.92);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .onboarding.hidden { display: none; }
+    .modal {
+      width: 100%;
+      max-width: 540px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .user-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .chip, button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+    .chip { border-radius: 999px; padding: 8px 14px; }
+    button.active { outline: 2px solid var(--accent); background: #273552; font-weight: 600; }
+    button.primary { background: var(--trek); border-color: var(--trek); color: #fff; font-weight: 600; }
+    .row { display: flex; gap: 10px; }
+    input[type="text"] {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sub, .note { color: var(--muted); font-size: 0.84rem; }
+    .sync-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      background: rgba(46,160,99,0.2);
+      color: #86efac;
+      border: 1px solid rgba(46,160,99,0.5);
+    }
+    .sync-badge.offline { background: rgba(214,158,46,0.2); color: #fde68a; border-color: rgba(214,158,46,0.5); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      align-items: center;
+    }
+    .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-right: 10px; border-right: 1px solid var(--border); }
+    .group:last-child { border-right: none; }
+    main { padding: 18px 24px; max-width: 1600px; margin: 0 auto; display: grid; gap: 18px; }
+    .grid-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+    table { width: 100%; border-collapse: collapse; min-width: 1260px; }
+    th, td { border-bottom: 1px solid var(--border); border-right: 1px solid rgba(42,53,72,0.55); padding: 5px 6px; text-align: center; font-size: 0.78rem; }
+    th { background: var(--panel-2); position: sticky; top: 0; z-index: 2; }
+    th.jugador-col, td.jugador-col { text-align: left; position: sticky; left: 0; background: var(--panel-2); z-index: 1; min-width: 130px; font-weight: 600; }
+    .weekend { background: rgba(255,255,255,0.025); }
+    .day-stack { display: grid; grid-template-rows: repeat(3, 1fr); gap: 2px; min-height: 72px; }
+    .slot { border-radius: 5px; padding: 2px 4px; cursor: pointer; user-select: none; display: flex; align-items: center; justify-content: space-between; gap: 4px; border: 1px solid rgba(255,255,255,0.07); font-size: 0.72rem; }
+    .slot.locked { cursor: not-allowed; opacity: 0.85; }
+    .st-ok { background: rgba(46,160,99,0.28); border-color: rgba(46,160,99,0.7); }
+    .st-maybe { background: rgba(214,158,46,0.28); border-color: rgba(214,158,46,0.75); }
+    .st-no-red { background: rgba(184,59,59,0.32); border-color: rgba(215,85,85,0.7); color: #ffd4d4; }
+    .st-no-gray { background: #2c323c; border-color: #465061; color: #9aa4b4; }
+    .st-empty { background: rgba(255,255,255,0.02); color: var(--muted); }
+    .layers { display: flex; gap: 2px; align-items: center; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+    .dot-STAR_TREK { background: var(--trek); }
+    .dot-THE_WITCHER { background: var(--witcher); }
+    .dot-SPELLJAMMER { background: var(--spelljammer); }
+    .dot-WARHAMMER { background: var(--warhammer); }
+    .summary-row td { background: #10141c; font-weight: 600; }
+    .summary-slot { padding: 2px 4px; border-radius: 4px; background: rgba(255,255,255,0.03); margin-bottom: 2px; display: flex; justify-content: space-between; font-size: 0.7rem; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  </style>
+</head>
+<body>
+  <div class="onboarding" id="onboardingModal">
+    <div class="modal">
+      <h2>¿Quién eres?</h2>
+      <p class="note">Elige tu nombre para pintar tus franjas M/T/N y sincronizarlas con el grupo.</p>
+      <div class="user-chips" id="presetChips"></div>
+      <div class="row">
+        <input type="text" id="customUserInput" placeholder="O escribe tu nombre..." />
+        <button class="primary" id="confirmUserBtn">Entrar</button>
+      </div>
+    </div>
+  </div>
+
+  <header>
+    <div>
+      <h1 style="margin:0;font-size:1.2rem;">Calendario de Rol — Realtime</h1>
+      <div class="sub">
+        Usuario: <strong id="currentUserLabel">—</strong> ·
+        <button id="changeUserBtn" style="padding:2px 8px;font-size:0.78rem;">Cambiar</button>
+        <span class="sync-badge offline" id="syncBadge">Modo local (sin Supabase)</span>
+      </div>
+    </div>
+    <button class="primary" id="copyWhatsappBtn">Copiar resumen WhatsApp</button>
+  </header>
+
+  <div class="toolbar">
+    <div class="group" id="gameFilters">
+      <button data-game="ALL" class="active">Todos</button>
+      <button data-game="STAR_TREK">Star Trek</button>
+      <button data-game="THE_WITCHER">The Witcher</button>
+      <button data-game="SPELLJAMMER">Spelljammer</button>
+      <button data-game="WARHAMMER">Warhammer</button>
+    </div>
+    <div class="group" id="slotFilters">
+      <button data-slot="ALL" class="active">M + T + N</button>
+      <button data-slot="M">Mañana</button>
+      <button data-slot="T">Tarde</button>
+      <button data-slot="N">Noche</button>
+    </div>
+    <div class="group" id="brushSelector">
+      <button data-status="ok" class="active">Libre</button>
+      <button data-status="maybe">Quizá</button>
+      <button data-status="no_red">No</button>
+      <button data-status="no_gray">Ausente</button>
+    </div>
+  </div>
+
+  <main>
+    <div class="grid-wrap">
+      <table id="calendarTable"><thead></thead><tbody></tbody></table>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 8px;font-size:0.98rem;">Resumen WhatsApp</h2>
+      <pre id="whatsappPreview" class="note" style="white-space:pre-wrap;margin:0;font-family:inherit;"></pre>
+    </div>
+  </main>
+
+  <script>
+    const SUPABASE_URL = "https://nvbkrqvrltvzhmkbxrcf.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_ZnmyWCsYw02-V6S6DPYJOA_h0J4opxn";
+    const TABLE = "role_calendar_entries";
+
+    const GAMES = [
+      { id: "ALL", label: "Todos", short: "ALL" },
+      { id: "STAR_TREK", label: "Star Trek", short: "ST" },
+      { id: "THE_WITCHER", label: "The Witcher", short: "TW" },
+      { id: "SPELLJAMMER", label: "Spelljammer", short: "SJ" },
+      { id: "WARHAMMER", label: "Warhammer", short: "WH" }
+    ];
+    const SLOTS = [{ id: "M", label: "Mañana" }, { id: "T", label: "Tarde" }, { id: "N", label: "Noche" }];
+    const DEFAULT_PLAYERS = ["Victor", "Sergio", "Zauta", "Javi", "Fran"];
+    const DAYS = [
+      { key: "2026-12-22", label: "Mar 22", weekend: false },
+      { key: "2026-12-23", label: "Mié 23", weekend: false },
+      { key: "2026-12-24", label: "Jue 24", weekend: false },
+      { key: "2026-12-25", label: "Vie 25", weekend: false },
+      { key: "2026-12-26", label: "Sáb 26", weekend: true },
+      { key: "2026-12-27", label: "Dom 27", weekend: true },
+      { key: "2026-12-28", label: "Lun 28", weekend: false },
+      { key: "2026-12-29", label: "Mar 29", weekend: false },
+      { key: "2026-12-30", label: "Mié 30", weekend: false },
+      { key: "2026-12-31", label: "Jue 31", weekend: false },
+      { key: "2027-01-01", label: "Vie 1", weekend: false },
+      { key: "2027-01-02", label: "Sáb 2", weekend: true },
+      { key: "2027-01-03", label: "Dom 3", weekend: true },
+      { key: "2027-01-04", label: "Lun 4", weekend: false }
+    ];
+
+    const LOCAL_KEY = "rol_supabase_cache_v1";
+    let sb = null;
+    let currentUser = null;
+    let activeGame = "ALL";
+    let activeSlotFilter = "ALL";
+    let activeBrush = "ok";
+    let isPainting = false;
+    let db = { players: [...DEFAULT_PLAYERS], entries: {} };
+
+    function emptySlot() {
+      return { ALL: "empty", STAR_TREK: "empty", THE_WITCHER: "empty", SPELLJAMMER: "empty", WARHAMMER: "empty" };
+    }
+    function ensurePlayerDay(player, dayKey) {
+      if (!db.players.includes(player)) db.players.push(player);
+      if (!db.entries[player]) db.entries[player] = {};
+      if (!db.entries[player][dayKey]) db.entries[player][dayKey] = { M: emptySlot(), T: emptySlot(), N: emptySlot() };
+    }
+    function applyRow(row) {
+      ensurePlayerDay(row.player_name, row.day_key);
+      db.entries[row.player_name][row.day_key][row.slot_id][row.game_id] = row.status;
+    }
+    function saveCache() { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); }
+    function loadCache() {
+      try { const raw = localStorage.getItem(LOCAL_KEY); if (raw) db = JSON.parse(raw); } catch {}
+    }
+
+    function getEffectiveStatus(player, dayKey, slotId, gameId) {
+      const slot = db.entries[player]?.[dayKey]?.[slotId] || emptySlot();
+      if (gameId === "ALL") return slot.ALL;
+      return slot[gameId] !== "empty" ? slot[gameId] : slot.ALL;
+    }
+
+    async function paintSlot(player, dayKey, slotId) {
+      if (!currentUser || player !== currentUser) return;
+      ensurePlayerDay(player, dayKey);
+      db.entries[player][dayKey][slotId][activeGame] = activeBrush;
+      saveCache();
+      render();
+
+      if (sb) {
+        const { error } = await sb.from(TABLE).upsert({
+          player_name: player,
+          day_key: dayKey,
+          slot_id: slotId,
+          game_id: activeGame,
+          status: activeBrush,
+          updated_at: new Date().toISOString()
+        });
+        if (error) console.error("Supabase upsert error:", error);
+      }
+    }
+
+    function countForSlotGame(dayKey, slotId, gameId) {
+      let c = 0;
+      for (const p of db.players) {
+        const st = getEffectiveStatus(p, dayKey, slotId, gameId);
+        if (st === "ok") c += 1;
+        else if (st === "maybe") c += 0.5;
+      }
+      return c;
+    }
+
+    function buildWhatsapp() {
+      const targetGames = activeGame === "ALL" ? GAMES.filter(g => g.id !== "ALL") : [GAMES.find(g => g.id === activeGame)];
+      const targetSlots = activeSlotFilter === "ALL" ? SLOTS : SLOTS.filter(s => s.id === activeSlotFilter);
+      const lines = ["🎲 *Calendario Rol (Supabase)*", ""];
+      for (const d of DAYS) {
+        const parts = targetSlots.map(s => {
+          const best = targetGames.map(g => ({ g, c: countForSlotGame(d.key, s.id, g.id) })).sort((a, b) => b.c - a.c)[0];
+          return best && best.c >= 2 ? `${s.id}:${best.g.short}(${best.c})` : `${s.id}:—`;
+        });
+        lines.push(`• *${d.label}:* ${parts.join(" | ")}`);
+      }
+      return lines.join("\n");
+    }
+
+    function render() {
+      const thead = document.querySelector("#calendarTable thead");
+      const tbody = document.querySelector("#calendarTable tbody");
+      thead.innerHTML = `<tr><th class="jugador-col">Jugador</th>${DAYS.map(d => `<th class="${d.weekend ? "weekend" : ""}">${d.label}</th>`).join("")}</tr>`;
+
+      const visibleSlots = activeSlotFilter === "ALL" ? SLOTS : SLOTS.filter(s => s.id === activeSlotFilter);
+      const rows = db.players.map(player => {
+        const isMe = player === currentUser;
+        const tds = DAYS.map(d => {
+          const stack = visibleSlots.map(s => {
+            const st = getEffectiveStatus(player, d.key, s.id, activeGame);
+            const cls = st === "ok" ? "st-ok" : st === "maybe" ? "st-maybe" : st === "no_red" ? "st-no-red" : st === "no_gray" ? "st-no-gray" : "st-empty";
+            const txt = st === "ok" ? "Libre" : st === "maybe" ? "Quizá" : st === "no_red" ? "No" : st === "no_gray" ? "Aus." : "—";
+            const slotObj = db.entries[player]?.[d.key]?.[s.id] || emptySlot();
+            const dots = GAMES.filter(g => g.id !== "ALL" && slotObj[g.id] === "ok").map(g => `<span class="dot dot-${g.id}"></span>`).join("");
+            return `<div class="slot ${cls} ${isMe ? "" : "locked"}" data-player="${player}" data-day="${d.key}" data-slot="${s.id}"><strong>${s.id}</strong><span>${txt}</span><span class="layers">${dots}</span></div>`;
+          }).join("");
+          return `<td class="${d.weekend ? "weekend" : ""}"><div class="day-stack">${stack}</div></td>`;
+        }).join("");
+        return `<tr><td class="jugador-col">${player}${isMe ? " (tú)" : ""}</td>${tds}</tr>`;
+      }).join("");
+
+      const summaryGames = activeGame === "ALL" ? GAMES.filter(g => g.id !== "ALL") : [GAMES.find(g => g.id === activeGame)];
+      const sumTds = DAYS.map(d => {
+        const lines = visibleSlots.map(s => {
+          const best = summaryGames.map(g => ({ g, c: countForSlotGame(d.key, s.id, g.id) })).sort((a, b) => b.c - a.c)[0];
+          return `<div class="summary-slot"><span>${s.id}</span><span>${best.g.short} ${best.c}</span></div>`;
+        }).join("");
+        return `<td>${lines}</td>`;
+      }).join("");
+
+      tbody.innerHTML = rows + `<tr class="summary-row"><td class="jugador-col">Mejor franja</td>${sumTds}</tr>`;
+      tbody.querySelectorAll(".slot:not(.locked)").forEach(el => {
+        el.addEventListener("mousedown", () => { isPainting = true; paintSlot(el.dataset.player, el.dataset.day, el.dataset.slot); });
+        el.addEventListener("mouseenter", () => { if (isPainting) paintSlot(el.dataset.player, el.dataset.day, el.dataset.slot); });
+      });
+      document.getElementById("whatsappPreview").textContent = buildWhatsapp();
+    }
+
+    async function initSupabase() {
+      if (SUPABASE_URL.startsWith("http") && SUPABASE_ANON_KEY.length > 20) {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const badge = document.getElementById("syncBadge");
+        const { data, error } = await sb.from(TABLE).select("*");
+        if (!error && data) {
+          data.forEach(applyRow);
+          saveCache();
+          badge.textContent = "Realtime conectado";
+          badge.classList.remove("offline");
+          render();
+        }
+        sb.channel("rol-realtime")
+          .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, payload => {
+            if (payload.new) {
+              applyRow(payload.new);
+              saveCache();
+              render();
+            }
+          })
+          .subscribe();
+      }
+    }
+
+    function openOnboarding() {
+      const chips = document.getElementById("presetChips");
+      chips.innerHTML = db.players.map(p => `<button class="chip" data-player="${p}">${p}</button>`).join("");
+      chips.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => selectUser(b.dataset.player)));
+      document.getElementById("onboardingModal").classList.remove("hidden");
+    }
+    function selectUser(name) {
+      const clean = name.trim();
+      if (!clean) return;
+      if (!db.players.includes(clean)) db.players.push(clean);
+      currentUser = clean;
+      document.getElementById("currentUserLabel").textContent = currentUser;
+      document.getElementById("onboardingModal").classList.add("hidden");
+      render();
+    }
+
+    window.addEventListener("mouseup", () => { isPainting = false; });
+    document.getElementById("confirmUserBtn").addEventListener("click", () => selectUser(document.getElementById("customUserInput").value));
+    document.getElementById("changeUserBtn").addEventListener("click", openOnboarding);
+    document.querySelectorAll("#gameFilters button").forEach(b => b.addEventListener("click", () => {
+      activeGame = b.dataset.game;
+      document.querySelectorAll("#gameFilters button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      render();
+    }));
+    document.querySelectorAll("#slotFilters button").forEach(b => b.addEventListener("click", () => {
+      activeSlotFilter = b.dataset.slot;
+      document.querySelectorAll("#slotFilters button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      render();
+    }));
+    document.querySelectorAll("#brushSelector button").forEach(b => b.addEventListener("click", () => {
+      activeBrush = b.dataset.status;
+      document.querySelectorAll("#brushSelector button").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+    }));
+    document.getElementById("copyWhatsappBtn").addEventListener("click", async () => {
+      const txt = buildWhatsapp();
+      try { await navigator.clipboard.writeText(txt); alert("Resumen copiado."); } catch { alert(txt); }
+    });
+
+    loadCache();
+    initSupabase();
+    openOnboarding();
+  </script>
+</body>
+</html>
