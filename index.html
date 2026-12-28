@@ -83,6 +83,17 @@
       align-items: center;
       justify-content: space-between;
     }
+    .stale-banner {
+      display: none;
+      margin: 0;
+      padding: 12px 24px;
+      background: rgba(184, 59, 59, 0.24);
+      border-bottom: 1px solid rgba(239, 68, 68, 0.65);
+      color: #fecaca;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+    .stale-banner.show { display: block; }
     .sub, .note { color: var(--muted); font-size: 0.84rem; }
     .sync-badge {
       display: inline-block;
@@ -156,6 +167,10 @@
     <button class="primary" id="copyWhatsappBtn">Copiar resumen WhatsApp</button>
   </header>
 
+  <div class="stale-banner" id="staleBanner" role="alert">
+    Cuidado, hace más de 7 días que no se actualiza. Es posible que tus datos no se guarden. Pide a Zauta que active Supabase
+  </div>
+
   <div class="toolbar">
     <div class="group" id="gameFilters">
       <button data-game="ALL" class="active">Todos</button>
@@ -192,6 +207,7 @@
     const SUPABASE_URL = "https://nvbkrqvrltvzhmkbxrcf.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_ZnmyWCsYw02-V6S6DPYJOA_h0J4opxn";
     const TABLE = "role_calendar_entries";
+    const STALE_MS = 7 * 24 * 60 * 60 * 1000;
 
     const GAMES = [
       { id: "ALL", label: "Todos", short: "ALL" },
@@ -201,7 +217,7 @@
       { id: "WARHAMMER", label: "Warhammer", short: "WH" }
     ];
     const SLOTS = [{ id: "M", label: "Mañana" }, { id: "T", label: "Tarde" }, { id: "N", label: "Noche" }];
-    const DEFAULT_PLAYERS = ["Victor", "Sergio", "Zauta", "Javi", "Fran"];
+    const DEFAULT_PLAYERS = ["Dani", "Elena", "Fran", "Javi", "Sergio", "Víctor", "Zauta"];
     const DAYS = [
       { key: "2026-12-22", label: "Mar 22", weekend: false },
       { key: "2026-12-23", label: "Mié 23", weekend: false },
@@ -220,6 +236,7 @@
     ];
 
     const LOCAL_KEY = "rol_supabase_cache_v1";
+    const LAST_SYNC_KEY = "rol_supabase_last_sync_v1";
     let sb = null;
     let currentUser = null;
     let activeGame = "ALL";
@@ -227,6 +244,25 @@
     let activeBrush = "ok";
     let isPainting = false;
     let db = { players: [...DEFAULT_PLAYERS], entries: {} };
+
+    function setStaleBanner(show) {
+      document.getElementById("staleBanner").classList.toggle("show", Boolean(show));
+    }
+
+    function recordLastUpdate(isoDate) {
+      if (!isoDate) return;
+      const ts = Date.parse(isoDate);
+      if (Number.isNaN(ts)) return;
+      const prev = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
+      if (ts > prev) localStorage.setItem(LAST_SYNC_KEY, String(ts));
+    }
+
+    function checkStaleFromCache() {
+      const lastTs = Number(localStorage.getItem(LAST_SYNC_KEY) || 0);
+      if (lastTs > 0 && Date.now() - lastTs > STALE_MS) {
+        setStaleBanner(true);
+      }
+    }
 
     function emptySlot() {
       return { ALL: "empty", STAR_TREK: "empty", THE_WITCHER: "empty", SPELLJAMMER: "empty", WARHAMMER: "empty" };
@@ -239,10 +275,17 @@
     function applyRow(row) {
       ensurePlayerDay(row.player_name, row.day_key);
       db.entries[row.player_name][row.day_key][row.slot_id][row.game_id] = row.status;
+      if (row.updated_at) recordLastUpdate(row.updated_at);
     }
     function saveCache() { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); }
     function loadCache() {
       try { const raw = localStorage.getItem(LOCAL_KEY); if (raw) db = JSON.parse(raw); } catch {}
+    }
+
+    function sortPlayersAlphabetically() {
+      db.players = [...new Set([...DEFAULT_PLAYERS, ...db.players])].sort((a, b) =>
+        a.localeCompare(b, "es", { sensitivity: "base" })
+      );
     }
 
     function getEffectiveStatus(player, dayKey, slotId, gameId) {
@@ -259,15 +302,25 @@
       render();
 
       if (sb) {
+        const nowIso = new Date().toISOString();
         const { error } = await sb.from(TABLE).upsert({
           player_name: player,
           day_key: dayKey,
           slot_id: slotId,
           game_id: activeGame,
           status: activeBrush,
-          updated_at: new Date().toISOString()
+          updated_at: nowIso
         });
-        if (error) console.error("Supabase upsert error:", error);
+        if (error) {
+          console.error("Supabase upsert error:", error);
+          setStaleBanner(true);
+          const badge = document.getElementById("syncBadge");
+          badge.textContent = "Error al guardar (Supabase)";
+          badge.classList.add("offline");
+        } else {
+          recordLastUpdate(nowIso);
+          setStaleBanner(false);
+        }
       }
     }
 
@@ -296,6 +349,7 @@
     }
 
     function render() {
+      sortPlayersAlphabetically();
       const thead = document.querySelector("#calendarTable thead");
       const tbody = document.querySelector("#calendarTable tbody");
       thead.innerHTML = `<tr><th class="jugador-col">Jugador</th>${DAYS.map(d => `<th class="${d.weekend ? "weekend" : ""}">${d.label}</th>`).join("")}</tr>`;
@@ -335,22 +389,39 @@
     }
 
     async function initSupabase() {
+      checkStaleFromCache();
       if (SUPABASE_URL.startsWith("http") && SUPABASE_ANON_KEY.length > 20) {
         sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
         const badge = document.getElementById("syncBadge");
         const { data, error } = await sb.from(TABLE).select("*");
-        if (!error && data) {
-          data.forEach(applyRow);
+        if (error) {
+          console.error("Supabase select error:", error);
+          badge.textContent = "Sin conexión a Supabase";
+          badge.classList.add("offline");
+          setStaleBanner(true);
+          return;
+        }
+        if (data) {
+          let maxTs = 0;
+          data.forEach(row => {
+            applyRow(row);
+            const ts = Date.parse(row.updated_at || "");
+            if (!Number.isNaN(ts) && ts > maxTs) maxTs = ts;
+          });
+          sortPlayersAlphabetically();
           saveCache();
           badge.textContent = "Realtime conectado";
           badge.classList.remove("offline");
+          setStaleBanner(maxTs > 0 && Date.now() - maxTs > STALE_MS);
           render();
         }
         sb.channel("rol-realtime")
           .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, payload => {
             if (payload.new) {
               applyRow(payload.new);
+              sortPlayersAlphabetically();
               saveCache();
+              setStaleBanner(false);
               render();
             }
           })
@@ -359,6 +430,7 @@
     }
 
     function openOnboarding() {
+      sortPlayersAlphabetically();
       const chips = document.getElementById("presetChips");
       chips.innerHTML = db.players.map(p => `<button class="chip" data-player="${p}">${p}</button>`).join("");
       chips.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => selectUser(b.dataset.player)));
@@ -368,6 +440,7 @@
       const clean = name.trim();
       if (!clean) return;
       if (!db.players.includes(clean)) db.players.push(clean);
+      sortPlayersAlphabetically();
       currentUser = clean;
       document.getElementById("currentUserLabel").textContent = currentUser;
       document.getElementById("onboardingModal").classList.add("hidden");
@@ -400,6 +473,7 @@
     });
 
     loadCache();
+    sortPlayersAlphabetically();
     initSupabase();
     openOnboarding();
   </script>
