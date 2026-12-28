@@ -65,6 +65,20 @@
     .chip { border-radius: 999px; padding: 8px 14px; }
     button.active { outline: 2px solid var(--accent); background: #273552; font-weight: 600; }
     button.primary { background: var(--trek); border-color: var(--trek); color: #fff; font-weight: 600; }
+    .danger-link {
+      background: transparent;
+      border: none;
+      color: #6b7280;
+      font-size: 0.72rem;
+      padding: 2px 6px;
+      text-decoration: underline;
+      cursor: pointer;
+      opacity: 0.65;
+    }
+    .danger-link:hover {
+      color: #f87171;
+      opacity: 1;
+    }
     .row { display: flex; gap: 10px; }
     input[type="text"] {
       flex: 1;
@@ -140,6 +154,10 @@
     .summary-row td { background: #10141c; font-weight: 600; }
     .summary-slot { padding: 2px 4px; border-radius: 4px; background: rgba(255,255,255,0.03); margin-bottom: 2px; display: flex; justify-content: space-between; font-size: 0.7rem; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .card-footer-muted {
+      margin-top: 10px;
+      text-align: right;
+    }
   </style>
 </head>
 <body>
@@ -200,6 +218,9 @@
     <div class="card">
       <h2 style="margin:0 0 8px;font-size:0.98rem;">Resumen WhatsApp</h2>
       <pre id="whatsappPreview" class="note" style="white-space:pre-wrap;margin:0;font-family:inherit;"></pre>
+      <div class="card-footer-muted">
+        <button id="deleteUserBtn" class="danger-link" title="Eliminar este usuario y sus marcas">Eliminar usuario actual</button>
+      </div>
     </div>
   </main>
 
@@ -235,7 +256,8 @@
       { key: "2027-01-04", label: "Lun 4", weekend: false }
     ];
 
-    const LOCAL_KEY = "rol_supabase_cache_v1";
+    const LOCAL_KEY = "rol_supabase_cache_v2";
+    const HIDDEN_USERS_KEY = "rol_hidden_users_v1";
     const LAST_SYNC_KEY = "rol_supabase_last_sync_v1";
     let sb = null;
     let currentUser = null;
@@ -243,7 +265,19 @@
     let activeSlotFilter = "ALL";
     let activeBrush = "ok";
     let isPainting = false;
+    let hiddenUsers = new Set();
     let db = { players: [...DEFAULT_PLAYERS], entries: {} };
+
+    function loadHiddenUsers() {
+      try {
+        const raw = localStorage.getItem(HIDDEN_USERS_KEY);
+        if (raw) hiddenUsers = new Set(JSON.parse(raw));
+      } catch {}
+    }
+
+    function saveHiddenUsers() {
+      localStorage.setItem(HIDDEN_USERS_KEY, JSON.stringify([...hiddenUsers]));
+    }
 
     function setStaleBanner(show) {
       document.getElementById("staleBanner").classList.toggle("show", Boolean(show));
@@ -268,24 +302,27 @@
       return { ALL: "empty", STAR_TREK: "empty", THE_WITCHER: "empty", SPELLJAMMER: "empty", WARHAMMER: "empty" };
     }
     function ensurePlayerDay(player, dayKey) {
-      if (!db.players.includes(player)) db.players.push(player);
+      if (!db.players.includes(player) && !hiddenUsers.has(player)) db.players.push(player);
       if (!db.entries[player]) db.entries[player] = {};
       if (!db.entries[player][dayKey]) db.entries[player][dayKey] = { M: emptySlot(), T: emptySlot(), N: emptySlot() };
     }
     function applyRow(row) {
+      if (hiddenUsers.has(row.player_name)) return;
       ensurePlayerDay(row.player_name, row.day_key);
       db.entries[row.player_name][row.day_key][row.slot_id][row.game_id] = row.status;
       if (row.updated_at) recordLastUpdate(row.updated_at);
     }
     function saveCache() { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); }
     function loadCache() {
-      try { const raw = localStorage.getItem(LOCAL_KEY); if (raw) db = JSON.parse(raw); } catch {}
+      try {
+        const raw = localStorage.getItem(LOCAL_KEY);
+        if (raw) db = JSON.parse(raw);
+      } catch {}
     }
 
     function sortPlayersAlphabetically() {
-      db.players = [...new Set([...DEFAULT_PLAYERS, ...db.players])].sort((a, b) =>
-        a.localeCompare(b, "es", { sensitivity: "base" })
-      );
+      const merged = [...new Set([...DEFAULT_PLAYERS, ...db.players])].filter(p => !hiddenUsers.has(p));
+      db.players = merged.sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }));
     }
 
     function getEffectiveStatus(player, dayKey, slotId, gameId) {
@@ -322,6 +359,31 @@
           setStaleBanner(false);
         }
       }
+    }
+
+    async function deleteCurrentUser() {
+      if (!currentUser) return;
+      const target = currentUser;
+      const ok = window.confirm(`¿Estás seguro de que quieres eliminar a ${target}?`);
+      if (!ok) return;
+
+      // Borrar de Supabase si está conectado
+      if (sb) {
+        const { error } = await sb.from(TABLE).delete().eq("player_name", target);
+        if (error) console.error("Supabase delete error:", error);
+      }
+
+      // Ocultar localmente (por si era uno de los predeterminados o hay caché remota)
+      hiddenUsers.add(target);
+      saveHiddenUsers();
+      delete db.entries[target];
+      db.players = db.players.filter(p => p !== target);
+      saveCache();
+
+      currentUser = null;
+      document.getElementById("currentUserLabel").textContent = "—";
+      openOnboarding();
+      render();
     }
 
     function countForSlotGame(dayKey, slotId, gameId) {
@@ -417,6 +479,9 @@
         }
         sb.channel("rol-realtime")
           .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, payload => {
+            if (payload.eventType === "DELETE" && payload.old) {
+              return;
+            }
             if (payload.new) {
               applyRow(payload.new);
               sortPlayersAlphabetically();
@@ -439,6 +504,10 @@
     function selectUser(name) {
       const clean = name.trim();
       if (!clean) return;
+      if (hiddenUsers.has(clean)) {
+        hiddenUsers.delete(clean);
+        saveHiddenUsers();
+      }
       if (!db.players.includes(clean)) db.players.push(clean);
       sortPlayersAlphabetically();
       currentUser = clean;
@@ -450,6 +519,7 @@
     window.addEventListener("mouseup", () => { isPainting = false; });
     document.getElementById("confirmUserBtn").addEventListener("click", () => selectUser(document.getElementById("customUserInput").value));
     document.getElementById("changeUserBtn").addEventListener("click", openOnboarding);
+    document.getElementById("deleteUserBtn").addEventListener("click", deleteCurrentUser);
     document.querySelectorAll("#gameFilters button").forEach(b => b.addEventListener("click", () => {
       activeGame = b.dataset.game;
       document.querySelectorAll("#gameFilters button").forEach(x => x.classList.remove("active"));
@@ -472,6 +542,7 @@
       try { await navigator.clipboard.writeText(txt); alert("Resumen copiado."); } catch { alert(txt); }
     });
 
+    loadHiddenUsers();
     loadCache();
     sortPlayersAlphabetically();
     initSupabase();
