@@ -75,10 +75,7 @@
       cursor: pointer;
       opacity: 0.65;
     }
-    .danger-link:hover {
-      color: #f87171;
-      opacity: 1;
-    }
+    .danger-link:hover { color: #f87171; opacity: 1; }
     .row { display: flex; gap: 10px; }
     input[type="text"] {
       flex: 1;
@@ -130,15 +127,29 @@
     }
     .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-right: 10px; border-right: 1px solid var(--border); }
     .group:last-child { border-right: none; }
+    .week-label { font-weight: 600; font-size: 0.88rem; min-width: 195px; text-align: center; }
     main { padding: 18px 24px; max-width: 1600px; margin: 0 auto; display: grid; gap: 18px; }
     .grid-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
-    table { width: 100%; border-collapse: collapse; min-width: 1260px; }
-    th, td { border-bottom: 1px solid var(--border); border-right: 1px solid rgba(42,53,72,0.55); padding: 5px 6px; text-align: center; font-size: 0.78rem; }
+    table { width: 100%; border-collapse: collapse; min-width: 980px; }
+    th, td { border-bottom: 1px solid var(--border); border-right: 1px solid rgba(42,53,72,0.55); padding: 6px 8px; text-align: center; font-size: 0.8rem; }
     th { background: var(--panel-2); position: sticky; top: 0; z-index: 2; }
     th.jugador-col, td.jugador-col { text-align: left; position: sticky; left: 0; background: var(--panel-2); z-index: 1; min-width: 130px; font-weight: 600; }
     .weekend { background: rgba(255,255,255,0.025); }
-    .day-stack { display: grid; grid-template-rows: repeat(3, 1fr); gap: 2px; min-height: 72px; }
-    .slot { border-radius: 5px; padding: 2px 4px; cursor: pointer; user-select: none; display: flex; align-items: center; justify-content: space-between; gap: 4px; border: 1px solid rgba(255,255,255,0.07); font-size: 0.72rem; }
+    th.today-col, td.today-col {
+      background: rgba(124, 156, 255, 0.14);
+      box-shadow: inset 0 0 0 1px rgba(186, 206, 255, 0.45);
+    }
+    .today-pill {
+      display: inline-block;
+      margin-left: 4px;
+      padding: 1px 5px;
+      border-radius: 999px;
+      font-size: 0.66rem;
+      background: rgba(186, 206, 255, 0.25);
+      color: #ffffff;
+    }
+    .day-stack { display: grid; grid-template-rows: repeat(3, 1fr); gap: 3px; min-height: 78px; }
+    .slot { border-radius: 5px; padding: 3px 6px; cursor: pointer; user-select: none; display: flex; align-items: center; justify-content: space-between; gap: 4px; border: 1px solid rgba(255,255,255,0.07); font-size: 0.74rem; }
     .slot.locked { cursor: not-allowed; opacity: 0.85; }
     .st-ok { background: rgba(46,160,99,0.28); border-color: rgba(46,160,99,0.7); }
     .st-maybe { background: rgba(214,158,46,0.28); border-color: rgba(214,158,46,0.75); }
@@ -152,12 +163,9 @@
     .dot-SPELLJAMMER { background: var(--spelljammer); }
     .dot-WARHAMMER { background: var(--warhammer); }
     .summary-row td { background: #10141c; font-weight: 600; }
-    .summary-slot { padding: 2px 4px; border-radius: 4px; background: rgba(255,255,255,0.03); margin-bottom: 2px; display: flex; justify-content: space-between; font-size: 0.7rem; }
+    .summary-slot { padding: 2px 5px; border-radius: 4px; background: rgba(255,255,255,0.03); margin-bottom: 2px; display: flex; justify-content: space-between; font-size: 0.72rem; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
-    .card-footer-muted {
-      margin-top: 10px;
-      text-align: right;
-    }
+    .card-footer-muted { margin-top: 10px; text-align: right; }
   </style>
 </head>
 <body>
@@ -190,6 +198,12 @@
   </div>
 
   <div class="toolbar">
+    <div class="group">
+      <button id="prevWeekBtn" title="Semana anterior">&lt;</button>
+      <span class="week-label" id="weekRangeLabel">28 dic 2026 – 3 ene 2027</span>
+      <button id="nextWeekBtn" title="Semana siguiente">&gt;</button>
+      <button id="todayWeekBtn" style="padding:5px 9px;font-size:0.78rem;">Hoy</button>
+    </div>
     <div class="group" id="gameFilters">
       <button data-game="ALL" class="active">Todos</button>
       <button data-game="STAR_TREK">Star Trek</button>
@@ -239,34 +253,73 @@
     ];
     const SLOTS = [{ id: "M", label: "Mañana" }, { id: "T", label: "Tarde" }, { id: "N", label: "Noche" }];
     const DEFAULT_PLAYERS = ["Dani", "Elena", "Fran", "Javi", "Sergio", "Víctor", "Zauta"];
-    const DAYS = [
-      { key: "2026-12-22", label: "Mar 22", weekend: false },
-      { key: "2026-12-23", label: "Mié 23", weekend: false },
-      { key: "2026-12-24", label: "Jue 24", weekend: false },
-      { key: "2026-12-25", label: "Vie 25", weekend: false },
-      { key: "2026-12-26", label: "Sáb 26", weekend: true },
-      { key: "2026-12-27", label: "Dom 27", weekend: true },
-      { key: "2026-12-28", label: "Lun 28", weekend: false },
-      { key: "2026-12-29", label: "Mar 29", weekend: false },
-      { key: "2026-12-30", label: "Mié 30", weekend: false },
-      { key: "2026-12-31", label: "Jue 31", weekend: false },
-      { key: "2027-01-01", label: "Vie 1", weekend: false },
-      { key: "2027-01-02", label: "Sáb 2", weekend: true },
-      { key: "2027-01-03", label: "Dom 3", weekend: true },
-      { key: "2027-01-04", label: "Lun 4", weekend: false }
-    ];
+    const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+    const MONTH_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
+    function toDateKey(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, "0");
+      const d = String(date.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function getTodayKey() {
+      return toDateKey(new Date());
+    }
+
+    function buildYear2027Weeks() {
+      // Arrancamos en el lunes 28 de diciembre de 2026 para cubrir la semana en curso hasta el 3 de enero de 2027,
+      // y generamos todas las semanas del año 2027.
+      const weeks = [];
+      let cursor = new Date(2026, 11, 28); // Lun 28 dic 2026
+      const endLimit = new Date(2027, 11, 31);
+
+      while (cursor <= endLimit) {
+        const days = [];
+        for (let i = 0; i < 7; i++) {
+          const dt = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + i);
+          const dow = dt.getDay();
+          days.push({
+            key: toDateKey(dt),
+            label: `${WEEKDAY_SHORT[dow]} ${dt.getDate()} ${MONTH_SHORT[dt.getMonth()]}`,
+            shortLabel: `${WEEKDAY_SHORT[dow]} ${dt.getDate()}`,
+            weekend: dow === 0 || dow === 6
+          });
+        }
+        weeks.push({
+          startKey: days[0].key,
+          endKey: days[6].key,
+          title: `${days[0].label} – ${days[6].label} ${new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 6).getFullYear()}`,
+          days
+        });
+        cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7);
+      }
+      return weeks;
+    }
+
+    const WEEKS = buildYear2027Weeks();
     const LOCAL_KEY = "rol_supabase_cache_v2";
     const HIDDEN_USERS_KEY = "rol_hidden_users_v1";
     const LAST_SYNC_KEY = "rol_supabase_last_sync_v1";
     let sb = null;
     let currentUser = null;
+    let currentWeekIndex = 0;
     let activeGame = "ALL";
     let activeSlotFilter = "ALL";
     let activeBrush = "ok";
     let isPainting = false;
     let hiddenUsers = new Set();
     let db = { players: [...DEFAULT_PLAYERS], entries: {} };
+
+    function getCurrentWeek() {
+      return WEEKS[currentWeekIndex] || WEEKS[0];
+    }
+
+    function setWeekToToday() {
+      const todayKey = getTodayKey();
+      const idx = WEEKS.findIndex(w => w.days.some(d => d.key === todayKey));
+      currentWeekIndex = idx >= 0 ? idx : 0;
+    }
 
     function loadHiddenUsers() {
       try {
@@ -364,16 +417,14 @@
     async function deleteCurrentUser() {
       if (!currentUser) return;
       const target = currentUser;
-      const ok = window.confirm(`¿Estás seguro de que quieres eliminar a ${target}?`);
+      const ok = window.confirm("¿Quieres eliminar este usuario?");
       if (!ok) return;
 
-      // Borrar de Supabase si está conectado
       if (sb) {
         const { error } = await sb.from(TABLE).delete().eq("player_name", target);
         if (error) console.error("Supabase delete error:", error);
       }
 
-      // Ocultar localmente (por si era uno de los predeterminados o hay caché remota)
       hiddenUsers.add(target);
       saveHiddenUsers();
       delete db.entries[target];
@@ -397,29 +448,42 @@
     }
 
     function buildWhatsapp() {
+      const week = getCurrentWeek();
       const targetGames = activeGame === "ALL" ? GAMES.filter(g => g.id !== "ALL") : [GAMES.find(g => g.id === activeGame)];
       const targetSlots = activeSlotFilter === "ALL" ? SLOTS : SLOTS.filter(s => s.id === activeSlotFilter);
-      const lines = ["🎲 *Calendario Rol (Supabase)*", ""];
-      for (const d of DAYS) {
+      const lines = [`🎲 *Calendario Rol (${week.title})*`, ""];
+      for (const d of week.days) {
         const parts = targetSlots.map(s => {
           const best = targetGames.map(g => ({ g, c: countForSlotGame(d.key, s.id, g.id) })).sort((a, b) => b.c - a.c)[0];
           return best && best.c >= 2 ? `${s.id}:${best.g.short}(${best.c})` : `${s.id}:—`;
         });
-        lines.push(`• *${d.label}:* ${parts.join(" | ")}`);
+        lines.push(`• *${d.shortLabel}:* ${parts.join(" | ")}`);
       }
       return lines.join("\n");
     }
 
     function render() {
       sortPlayersAlphabetically();
+      const week = getCurrentWeek();
+      const todayKey = getTodayKey();
+      document.getElementById("weekRangeLabel").textContent = week.title;
+      document.getElementById("prevWeekBtn").disabled = currentWeekIndex <= 0;
+      document.getElementById("nextWeekBtn").disabled = currentWeekIndex >= WEEKS.length - 1;
+
       const thead = document.querySelector("#calendarTable thead");
       const tbody = document.querySelector("#calendarTable tbody");
-      thead.innerHTML = `<tr><th class="jugador-col">Jugador</th>${DAYS.map(d => `<th class="${d.weekend ? "weekend" : ""}">${d.label}</th>`).join("")}</tr>`;
+      thead.innerHTML = `<tr><th class="jugador-col">Jugador</th>${week.days.map(d => {
+        const isToday = d.key === todayKey;
+        const cls = [d.weekend ? "weekend" : "", isToday ? "today-col" : ""].filter(Boolean).join(" ");
+        return `<th class="${cls}">${d.shortLabel}${isToday ? '<span class="today-pill">Hoy</span>' : ""}</th>`;
+      }).join("")}</tr>`;
 
       const visibleSlots = activeSlotFilter === "ALL" ? SLOTS : SLOTS.filter(s => s.id === activeSlotFilter);
       const rows = db.players.map(player => {
         const isMe = player === currentUser;
-        const tds = DAYS.map(d => {
+        const tds = week.days.map(d => {
+          const isToday = d.key === todayKey;
+          const tdCls = [d.weekend ? "weekend" : "", isToday ? "today-col" : ""].filter(Boolean).join(" ");
           const stack = visibleSlots.map(s => {
             const st = getEffectiveStatus(player, d.key, s.id, activeGame);
             const cls = st === "ok" ? "st-ok" : st === "maybe" ? "st-maybe" : st === "no_red" ? "st-no-red" : st === "no_gray" ? "st-no-gray" : "st-empty";
@@ -428,18 +492,19 @@
             const dots = GAMES.filter(g => g.id !== "ALL" && slotObj[g.id] === "ok").map(g => `<span class="dot dot-${g.id}"></span>`).join("");
             return `<div class="slot ${cls} ${isMe ? "" : "locked"}" data-player="${player}" data-day="${d.key}" data-slot="${s.id}"><strong>${s.id}</strong><span>${txt}</span><span class="layers">${dots}</span></div>`;
           }).join("");
-          return `<td class="${d.weekend ? "weekend" : ""}"><div class="day-stack">${stack}</div></td>`;
+          return `<td class="${tdCls}"><div class="day-stack">${stack}</div></td>`;
         }).join("");
         return `<tr><td class="jugador-col">${player}${isMe ? " (tú)" : ""}</td>${tds}</tr>`;
       }).join("");
 
       const summaryGames = activeGame === "ALL" ? GAMES.filter(g => g.id !== "ALL") : [GAMES.find(g => g.id === activeGame)];
-      const sumTds = DAYS.map(d => {
+      const sumTds = week.days.map(d => {
+        const isToday = d.key === todayKey;
         const lines = visibleSlots.map(s => {
           const best = summaryGames.map(g => ({ g, c: countForSlotGame(d.key, s.id, g.id) })).sort((a, b) => b.c - a.c)[0];
           return `<div class="summary-slot"><span>${s.id}</span><span>${best.g.short} ${best.c}</span></div>`;
         }).join("");
-        return `<td>${lines}</td>`;
+        return `<td class="${isToday ? "today-col" : ""}">${lines}</td>`;
       }).join("");
 
       tbody.innerHTML = rows + `<tr class="summary-row"><td class="jugador-col">Mejor franja</td>${sumTds}</tr>`;
@@ -479,9 +544,7 @@
         }
         sb.channel("rol-realtime")
           .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, payload => {
-            if (payload.eventType === "DELETE" && payload.old) {
-              return;
-            }
+            if (payload.eventType === "DELETE" && payload.old) return;
             if (payload.new) {
               applyRow(payload.new);
               sortPlayersAlphabetically();
@@ -517,6 +580,16 @@
     }
 
     window.addEventListener("mouseup", () => { isPainting = false; });
+    document.getElementById("prevWeekBtn").addEventListener("click", () => {
+      if (currentWeekIndex > 0) { currentWeekIndex--; render(); }
+    });
+    document.getElementById("nextWeekBtn").addEventListener("click", () => {
+      if (currentWeekIndex < WEEKS.length - 1) { currentWeekIndex++; render(); }
+    });
+    document.getElementById("todayWeekBtn").addEventListener("click", () => {
+      setWeekToToday();
+      render();
+    });
     document.getElementById("confirmUserBtn").addEventListener("click", () => selectUser(document.getElementById("customUserInput").value));
     document.getElementById("changeUserBtn").addEventListener("click", openOnboarding);
     document.getElementById("deleteUserBtn").addEventListener("click", deleteCurrentUser);
@@ -542,6 +615,7 @@
       try { await navigator.clipboard.writeText(txt); alert("Resumen copiado."); } catch { alert(txt); }
     });
 
+    setWeekToToday();
     loadHiddenUsers();
     loadCache();
     sortPlayersAlphabetically();
